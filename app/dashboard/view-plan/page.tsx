@@ -12,6 +12,10 @@ import { Navbar } from "@/components/navbar"
 import { useToast } from "@/components/ui/use-toast"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import Markdown from "react-markdown"
+import { error } from "console"
+import * as XLSX from "xlsx"
+import { saveAs } from "file-saver"
+
 
 interface Plan {
   dietPlan: string
@@ -19,6 +23,18 @@ interface Plan {
 }
 
 export default function ViewPlanPage() {
+  //    try{
+  // console.log("hi");
+  // const storedPlan = localStorage.getItem("fitnessPlan")
+  //     const storedData = localStorage.getItem("fitnessData")
+
+  //     console.log("Raw storedPlan:", storedPlan);
+  //     console.log("Raw storedData:", storedData);
+
+  //     }catch  (err) {
+  //       console.error("Error in useEffect:", err)
+  //     }
+
   const [plan, setPlan] = useState<Plan | null>(null)
   const [userData, setUserData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
@@ -32,9 +48,28 @@ export default function ViewPlanPage() {
       return
     }
 
+
+    try {
+      const storedPlan = localStorage.getItem("fitnessPlan")
+      const storedData = localStorage.getItem("fitnessData")
+
+      if (storedPlan) setPlan(JSON.parse(storedPlan))
+      if (storedData) setUserData(JSON.parse(storedData))
+    } catch (err) {
+      console.error("Failed to parse localStorage items", err)
+      toast({
+        title: "Error",
+        description: "Failed to load your saved fitness plan. Try creating a new one.",
+        variant: "destructive",
+      })
+    }
+
     // Retrieve the plan from localStorage
     const storedPlan = localStorage.getItem("fitnessPlan")
     const storedData = localStorage.getItem("fitnessData")
+
+    console.log("Raw storedPlan:", storedPlan);
+    console.log("Raw storedData:", storedData);
 
     if (storedPlan) {
       setPlan(JSON.parse(storedPlan))
@@ -65,6 +100,433 @@ export default function ViewPlanPage() {
       </div>
     )
   }
+
+  function renderPlanAsTable(planText: string) {
+    console.log(planText)
+    console.log();
+
+    const lines = planText.split('\n').filter(Boolean)
+
+    return (
+      <table className="w-full text-left border border-gray-300 dark:border-gray-700">
+        <thead>
+          <tr className="bg-muted">
+            <th className="p-2 border-b border-gray-300 dark:border-gray-700">Time/Meal</th>
+            <th className="p-2 border-b border-gray-300 dark:border-gray-700">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line, index) => {
+            const [timeOrMeal, ...rest] = line.split(':')
+            const details = rest.join(':').trim()
+
+            return (
+              <tr key={index}>
+                <td className="p-2 border-b border-gray-200 dark:border-gray-700 font-medium">
+                  {timeOrMeal}
+                </td>
+                <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+                  {details}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    )
+  }
+
+  // function renderCsvAsTable(csvText: string) {
+  //   // Split the CSV text into lines and filter out empty lines
+  //   const lines = csvText.trim().split('\n').filter(Boolean)
+
+  //   if (lines.length === 0) {
+  //     return <p>No data available</p>
+  //   }
+
+  //   // The first line is the header row
+  //   const headers = lines[0].split(',')
+
+  //   // Remaining lines are data rows
+  //   const rows = lines.slice(1)
+
+  //   return (
+  //     <table className="w-full text-left border border-gray-300 dark:border-gray-700">
+  //       <thead>
+  //         <tr className="bg-muted">
+  //           {headers.map((header, idx) => (
+  //             <th
+  //               key={idx}
+  //               className="p-2 border-b border-gray-300 dark:border-gray-700"
+  //             >
+  //               {header.trim()}
+  //             </th>
+  //           ))}
+  //         </tr>
+  //       </thead>
+  //       <tbody>
+  //         {rows.map((row, rowIndex) => {
+  //           const columns = row.split(',')
+  //           return (
+  //             <tr key={rowIndex}>
+  //               {columns.map((col, colIndex) => (
+  //                 <td
+  //                   key={colIndex}
+  //                   className="p-2 border-b border-gray-200 dark:border-gray-700"
+  //                 >
+  //                   {col.trim()}
+  //                 </td>
+  //               ))}
+  //             </tr>
+  //           )
+  //         })}
+  //       </tbody>
+  //     </table>
+  //   )
+  // }
+
+  const handleDownloadPlan = (type: "diet" | "workout") => {
+    if (!plan) return
+
+    const content = type === "diet" ? plan.dietPlan : plan.workoutPlan
+    const blob = new Blob([content], { type: "text/plain" })
+    const url = URL.createObjectURL(blob)
+
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `${type}_plan.txt`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url) // Free memory
+
+    toast({
+      title: "Download started",
+      description: `Your ${type} plan is being downloaded.`,
+    })
+  }
+
+const handleDownloadExcel = (type: "diet" | "workout") => {
+  if (!plan) return;
+
+  const csvString = type === "diet" ? plan.dietPlan : plan.workoutPlan;
+
+  // Parse the CSV string into a workbook
+  const workbookFromCSV = XLSX.read(csvString, { type: "string" });
+
+  // Convert the first sheet back into a worksheet (optional rename)
+  const worksheet = workbookFromCSV.Sheets[workbookFromCSV.SheetNames[0]];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, `${type}-plan`);
+
+  // Write to Excel buffer
+  const excelBuffer = XLSX.write(workbook, {
+    bookType: "xlsx",
+    type: "array",
+  });
+
+  const blob = new Blob([excelBuffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+
+  saveAs(blob, `${type}_plan.xlsx`);
+};
+
+
+
+
+
+
+
+
+  // function renderCsvAsTable(csvText: string) {
+  //   const lines = csvText.trim().split('\n').filter(Boolean)
+
+  //   if (lines.length === 0) {
+  //     return <p>No data available</p>
+  //   }
+
+  //   const headers = lines[0].split(',')
+  //   // Split rows and filter out invalid rows with less than expected columns (6 here)
+  //   const rows = lines.slice(1)
+  //     .map(line => line.split(','))
+  //     .filter(row => row.length >= 6)
+
+  //   // Group rows by Week and then Day (Week=0, Day=1)
+  //   const groupedData: Record<string, Record<string, string[][]>> = {}
+
+  //   for (const row of rows) {
+  //     if (row.length < 2) continue // Defensive check
+
+  //     const week = row[0].trim()
+  //     const day = row[1].trim()
+
+  //     if (!groupedData[week]) groupedData[week] = {}
+  //     if (!groupedData[week][day]) groupedData[week][day] = []
+  //     groupedData[week][day].push(row)
+  //   }
+
+  //   const allRows: JSX.Element[] = []
+  //   let rowIndex = 0
+
+  //   for (const week of Object.keys(groupedData)) {
+  //     const days = groupedData[week]
+
+  //     // Total rows for the whole week (for rowSpan of Week cell)
+  //     const totalRowsInWeek = Object.values(days).reduce(
+  //       (acc, dayRows) => acc + dayRows.length,
+  //       0
+  //     )
+
+  //     let weekRowRendered = false
+
+  //     for (const day of Object.keys(days)) {
+  //       const dayRows = days[day]
+
+  //       // Sort dayRows so Snack comes before Dinner
+  //       dayRows.sort((a, b) => {
+  //         const mealOrder = ['Breakfast', 'Lunch', 'Snack', 'Dinner']
+  //         return mealOrder.indexOf(a[2].trim()) - mealOrder.indexOf(b[2].trim())
+  //       })
+
+  //       // Track previous portion size and calories to avoid repeating values in consecutive rows
+  //       let prevPortion = ''
+  //       let prevCalories = ''
+
+  //       for (let i = 0; i < dayRows.length; i++) {
+  //         const row = dayRows[i]
+
+  //         allRows.push(
+  //           <tr key={rowIndex++}>
+  //             {/* Week cell: only once per week group, rowspan covers all week rows */}
+  //             {!weekRowRendered && i === 0 && day === Object.keys(days)[0] && (
+  //               <td
+  //                 rowSpan={totalRowsInWeek}
+  //                 className="p-2 border-b border-gray-200 dark:border-gray-700 text-center font-semibold align-middle"
+  //               >
+  //                 {week}
+  //               </td>
+  //             )}
+
+  //             {/* Day cell: only once per day group, rowspan covers all meals of that day */}
+  //             {i === 0 && (
+  //               <td
+  //                 rowSpan={dayRows.length}
+  //                 className="p-2 border-b border-gray-200 dark:border-gray-700 text-center font-semibold align-middle"
+  //               >
+  //                 {day}
+  //               </td>
+  //             )}
+
+  //             {/* Meal */}
+  //             <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+  //               {row[2].trim()}
+  //             </td>
+
+  //             {/* Food Items */}
+  //             <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+  //               {row[3].trim()}
+  //             </td>
+
+  //             {/* Portion Size - hide repeated consecutive values */}
+  //             <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+  //               {row[4].trim() === prevPortion ? '' : (prevPortion = row[4].trim())}
+  //             </td>
+
+  //             {/* Calories - hide repeated consecutive values */}
+  //             <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+  //               {row[5].trim() === prevCalories ? '' : (prevCalories = row[5].trim())}
+  //             </td>
+  //           </tr>
+  //         )
+
+  //         if (!weekRowRendered && i === 0 && day === Object.keys(days)[0]) {
+  //           weekRowRendered = true
+  //         }
+  //       }
+  //     }
+  //   }
+
+  //   // Final merged row at the bottom without duplicates
+  //   const finalRow = (
+  //     <tr key="final">
+  //       <td
+  //         colSpan={headers.length}
+  //         className="p-2 text-center font-semibold border-t border-gray-400 dark:border-gray-600"
+  //       >
+  //         End of Weekly Diet Plan
+  //       </td>
+  //     </tr>
+  //   )
+
+  //   return (
+  //     <table className="w-full text-left border border-gray-300 dark:border-gray-700">
+  //       <thead>
+  //         <tr className="bg-muted">
+  //           {headers.map((header, idx) => (
+  //             <th
+  //               key={idx}
+  //               className="p-2 border-b border-gray-300 dark:border-gray-700"
+  //             >
+  //               {header.trim()}
+  //             </th>
+  //           ))}
+  //         </tr>
+  //       </thead>
+  //       <tbody>
+  //         {allRows}
+  //         {finalRow}
+  //       </tbody>
+  //     </table>
+  //   )
+  // }
+
+  function renderCsvAsTable(csvText: string) {
+  const lines = csvText.trim().split('\n').filter(Boolean)
+
+  if (lines.length === 0) {
+    return <p>No data available</p>
+  }
+
+  const headers = lines[0].split(',').map(h => h.trim())
+  const rows = lines.slice(1)
+    .map(line => line.split(','))
+    .filter(row => row.length >= 6) // Assuming 6 is the minimum, but Notes (index 6) is optional
+
+  // Group rows by Week and Day
+  const groupedData: Record<string, Record<string, string[][]>> = {}
+
+  for (const row of rows) {
+    if (row.length < 2) continue // Defensive check
+
+    const week = row[0].trim()
+    const day = row[1].trim()
+
+    if (!groupedData[week]) groupedData[week] = {}
+    if (!groupedData[week][day]) groupedData[week][day] = []
+    groupedData[week][day].push(row)
+  }
+
+  const allRows: JSX.Element[] = []
+  let rowIndex = 0
+
+  for (const week of Object.keys(groupedData)) {
+    const days = groupedData[week]
+
+    const totalRowsInWeek = Object.values(days).reduce(
+      (acc, dayRows) => acc + dayRows.length,
+      0
+    )
+
+    let weekRowRendered = false
+
+    for (const day of Object.keys(days)) {
+      const dayRows = days[day]
+
+      // Sort dayRows so Snack comes before Dinner
+      dayRows.sort((a, b) => {
+        const mealOrder = ['Breakfast', 'Lunch', 'Snack', 'Dinner']
+        return mealOrder.indexOf(a[2]?.trim()) - mealOrder.indexOf(b[2]?.trim())
+      })
+
+      let prevPortion = ''
+      let prevCalories = ''
+
+      for (let i = 0; i < dayRows.length; i++) {
+        const row = dayRows[i]
+
+        allRows.push(
+          <tr key={rowIndex++}>
+            {/* Week cell */}
+            {!weekRowRendered && i === 0 && day === Object.keys(days)[0] && (
+              <td
+                rowSpan={totalRowsInWeek}
+                className="p-2 border-b border-gray-200 dark:border-gray-700 text-center font-semibold align-middle"
+              >
+                {week}
+              </td>
+            )}
+
+            {/* Day cell */}
+            {i === 0 && (
+              <td
+                rowSpan={dayRows.length}
+                className="p-2 border-b border-gray-200 dark:border-gray-700 text-center font-semibold align-middle"
+              >
+                {day}
+              </td>
+            )}
+
+            {/* Meal */}
+            <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+              {row[2]?.trim() || ''}
+            </td>
+
+            {/* Food Items */}
+            <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+              {row[3]?.trim() || ''}
+            </td>
+
+            {/* Portion Size */}
+            <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+              {row[4]?.trim() === prevPortion ? '' : (prevPortion = row[4]?.trim())}
+            </td>
+
+            {/* Calories */}
+            <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+              {row[5]?.trim() === prevCalories ? '' : (prevCalories = row[5]?.trim())}
+            </td>
+
+            {/* Notes */}
+            <td className="p-2 border-b border-gray-200 dark:border-gray-700">
+              {row[6]?.trim() || ''}
+            </td>
+          </tr>
+        )
+
+        if (!weekRowRendered && i === 0 && day === Object.keys(days)[0]) {
+          weekRowRendered = true
+        }
+      }
+    }
+  }
+
+  const finalRow = (
+    <tr key="final">
+      <td
+        colSpan={headers.length}
+        className="p-2 text-center font-semibold border-t border-gray-400 dark:border-gray-600"
+      >
+        End of Weekly Diet Plan
+      </td>
+    </tr>
+  )
+
+  return (
+    <table className="w-full text-left border border-gray-300 dark:border-gray-700">
+      <thead>
+        <tr className="bg-muted">
+          {headers.map((header, idx) => (
+            <th
+              key={idx}
+              className="p-2 border-b border-gray-300 dark:border-gray-700"
+            >
+              {header}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {allRows}
+        {finalRow}
+      </tbody>
+    </table>
+  )
+}
+
+
+
+
 
   if (!plan) {
     return (
@@ -200,14 +662,23 @@ export default function ViewPlanPage() {
                     <Copy className="h-4 w-4" />
                     <span className="sr-only">Copy diet plan</span>
                   </Button>
-                  <Button variant="outline" size="icon">
+                  {/* <Button variant="outline" size="icon">
                     <Download className="h-4 w-4" />
                     <span className="sr-only">Download diet plan</span>
+                  </Button> */}
+                  <Button
+                    onClick={() => handleDownloadExcel("diet")}
+                    variant="secondary"
+                    className="ml-2"
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Download Diet Plan
                   </Button>
                 </div>
               </CardHeader>
               <CardContent className="prose dark:prose-invert max-w-none">
-                <Markdown>{plan.dietPlan}</Markdown>
+                {/* <Markdown>{plan.dietPlan}</Markdown> */}
+                {/* {renderPlanAsTable(plan.dietPlan)} */}
+                {renderCsvAsTable(plan.dietPlan)}
               </CardContent>
             </Card>
           </TabsContent>
@@ -224,14 +695,23 @@ export default function ViewPlanPage() {
                     <Copy className="h-4 w-4" />
                     <span className="sr-only">Copy workout plan</span>
                   </Button>
-                  <Button variant="outline" size="icon">
+                  {/* <Button variant="outline" size="icon">
                     <Download className="h-4 w-4" />
                     <span className="sr-only">Download workout plan</span>
+                  </Button> */}
+                  <Button
+                    onClick={() => handleDownloadExcel("workout")}
+                    variant="secondary"
+                    className="ml-2"
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Download Workout Plan
                   </Button>
                 </div>
               </CardHeader>
               <CardContent className="prose dark:prose-invert max-w-none">
-                <Markdown>{plan.workoutPlan}</Markdown>
+                {/* <Markdown>{plan.workoutPlan}</Markdown> */}
+                {/* {renderPlanAsTable(plan.workoutPlan)} */}
+                {renderCsvAsTable(plan.workoutPlan)}
               </CardContent>
             </Card>
           </TabsContent>
